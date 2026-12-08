@@ -385,9 +385,6 @@ static const char *INDEX_HTML = R"rawliteral(
         console.log('error in fileUpload');
       }
     }
-    const ws_send = (obj) => {
-      websocket.send(JSON.stringify(obj));
-    }
     const createPage = async (groups) => {
       // UI
       let html = '';
@@ -500,10 +497,9 @@ static const char *INDEX_HTML = R"rawliteral(
                 }
                 else if (obj.name === 'ws_send') {
                   let inObj = { cmd: 'message', value: document.getElementById('_ws_command').value };
-                  await ws_send(inObj);
+                  await websocket.send(JSON.stringify(inObj));
                   document.getElementById('_ws_command').value = '';
                   el.disabled = false;
-                  console.log('ws_send', inObj);
                 }
                 else {
                   let inObj = {};
