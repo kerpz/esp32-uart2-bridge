@@ -9,6 +9,7 @@ the device time.
 
 - Wi-Fi AP available continuously in `WIFI_MODE_APSTA`.
 - Optional station connection with automatic reconnect.
+- Bonjour/mDNS hostname `tracker.local` and HTTP/TCP service advertisements.
 - Bidirectional UART2-to-TCP bridge on port `5000`.
 - WebSocket endpoint for live UART data and debugging.
 - Browser interface for device status, Wi-Fi settings, component flags, API
@@ -73,7 +74,13 @@ On first boot, the firmware creates the following configuration in NVS:
 - API posting: disabled
 
 Connect a computer or phone to the `ESP32` access point and open the ESP-IDF
-SoftAP address, normally `http://192.168.4.1/`. The web panel can be used to
+SoftAP address, normally `http://192.168.4.1/`, or use
+`http://tracker.local/` on a client that supports mDNS. The same hostname is
+advertised on the station network when connected. mDNS availability depends on
+the client and network allowing multicast DNS traffic.
+
+The web server is advertised as `_http._tcp` on port `80`, and the UART TCP
+bridge as `_uart-bridge._tcp` on port `5000`. The web panel can be used to
 inspect the assigned addresses and update the saved configuration. A reboot
 may be required for changed Wi-Fi credentials to take effect.
 
@@ -86,6 +93,9 @@ Connect a TCP client to port `5000` on the ESP32's AP or station address:
 ```bash
 nc 192.168.4.1 5000
 ```
+
+On an mDNS-capable client, `tracker.local` can be used instead of the device
+IP for either the web panel or TCP bridge.
 
 Bytes received from the TCP client are written to UART2. Bytes received from
 UART2 are sent to the connected TCP client. The current implementation accepts

@@ -15,6 +15,22 @@
 static const char *TAG = "uart2";
 
 static int tcp_client_sock = -1;
+static portMUX_TYPE tcp_client_mux = portMUX_INITIALIZER_UNLOCKED;
+
+static int tcp_client_get(void)
+{
+  portENTER_CRITICAL(&tcp_client_mux);
+  int sock = tcp_client_sock;
+  portEXIT_CRITICAL(&tcp_client_mux);
+  return sock;
+}
+
+static void tcp_client_set(int sock)
+{
+  portENTER_CRITICAL(&tcp_client_mux);
+  tcp_client_sock = sock;
+  portEXIT_CRITICAL(&tcp_client_mux);
+}
 
 void uart2_tcp_task(void *arg)
 {
@@ -22,20 +38,44 @@ void uart2_tcp_task(void *arg)
   struct sockaddr_in addr;
 
   listen_sock = socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
+  if (listen_sock < 0)
+  {
+    ESP_LOGE(TAG, "TCP bridge socket creation failed: errno=%d", errno);
+    vTaskDelete(NULL);
+    return;
+  }
 
   addr.sin_family = AF_INET;
   addr.sin_port = htons(UART2_TCP_BRIDGE_PORT);
   addr.sin_addr.s_addr = INADDR_ANY;
 
-  bind(listen_sock, (struct sockaddr *)&addr, sizeof(addr));
-  listen(listen_sock, 1);
+  if (bind(listen_sock, (struct sockaddr *)&addr, sizeof(addr)) < 0)
+  {
+    ESP_LOGE(TAG, "TCP bridge bind failed: errno=%d", errno);
+    close(listen_sock);
+    vTaskDelete(NULL);
+    return;
+  }
+  if (listen(listen_sock, 1) < 0)
+  {
+    ESP_LOGE(TAG, "TCP bridge listen failed: errno=%d", errno);
+    close(listen_sock);
+    vTaskDelete(NULL);
+    return;
+  }
 
   while (1)
   {
     sock = accept(listen_sock, NULL, NULL);
+    if (sock < 0)
+    {
+      ESP_LOGW(TAG, "TCP accept failed: errno=%d", errno);
+      vTaskDelay(pdMS_TO_TICKS(100));
+      continue;
+    }
     ESP_LOGI(TAG, "TCP client connected");
 
-    tcp_client_sock = sock;
+    tcp_client_set(sock);
 
     while (1)
     {
@@ -61,7 +101,7 @@ void uart2_tcp_task(void *arg)
     }
 
     close(sock);
-    tcp_client_sock = -1;
+    tcp_client_set(-1);
 
     ESP_LOGI(TAG, "TCP client disconnected");
   }
@@ -86,9 +126,16 @@ void uart2_task(void *arg)
     {
       ws_broadcast((char *)buf, len);
 
-      if (tcp_client_sock >= 0)
+      int tcp_sock = tcp_client_get();
+      if (tcp_sock >= 0)
       {
-        send(tcp_client_sock, buf, len, 0);
+        int sent = send(tcp_sock, buf, len, MSG_DONTWAIT);
+        if (sent < 0 && errno != EAGAIN && errno != EWOULDBLOCK)
+        {
+          ESP_LOGW(TAG, "TCP client send failed, closing fd=%d", tcp_sock);
+          close(tcp_sock);
+          tcp_client_set(-1);
+        }
       }
 
       // ESP_LOGI("GPS_RAW", "%.*s", len, buf);

@@ -24,8 +24,10 @@ static RingbufHandle_t rx_ringbuf;
 
 static bool timing_matches(uint16_t actual, uint16_t expected)
 {
-  return actual >= expected - IR_NEC_TOLERANCE_US &&
-         actual <= expected + IR_NEC_TOLERANCE_US;
+  int actual_us = actual;
+  int expected_us = expected;
+  return actual_us >= expected_us - IR_NEC_TOLERANCE_US &&
+         actual_us <= expected_us + IR_NEC_TOLERANCE_US;
 }
 
 static bool parse_nec(const rmt_item32_t *items, size_t item_count,

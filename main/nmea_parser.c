@@ -42,7 +42,7 @@ static void parse_rmc(char *line)
     switch (field)
     {
     case 1:
-      strncpy(gps.utc_time, tok, sizeof(gps.utc_time));
+      snprintf(gps.utc_time, sizeof(gps.utc_time), "%s", tok);
       break;
 
     case 2:
@@ -50,7 +50,7 @@ static void parse_rmc(char *line)
       break;
 
     case 3:
-      strncpy(lat, tok, sizeof(lat));
+      snprintf(lat, sizeof(lat), "%s", tok);
       break;
 
     case 4:
@@ -58,7 +58,7 @@ static void parse_rmc(char *line)
       break;
 
     case 5:
-      strncpy(lon, tok, sizeof(lon));
+      snprintf(lon, sizeof(lon), "%s", tok);
       break;
 
     case 6:
@@ -70,7 +70,7 @@ static void parse_rmc(char *line)
       break;
 
     case 9:
-      strncpy(gps.utc_date, tok, sizeof(gps.utc_date));
+      snprintf(gps.utc_date, sizeof(gps.utc_date), "%s", tok);
       break;
     }
 

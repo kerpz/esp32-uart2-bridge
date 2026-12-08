@@ -97,6 +97,18 @@ static void json_copy_str(cJSON *doc,
   }
 }
 
+static uint8_t json_get_enabled(cJSON *doc, const char *key, uint8_t fallback)
+{
+  cJSON *item = cJSON_GetObjectItem(doc, key);
+  if (cJSON_IsString(item) && item->valuestring)
+    return strcmp(item->valuestring, "1") == 0 ? 1 : 0;
+  if (cJSON_IsNumber(item))
+    return item->valueint != 0 ? 1 : 0;
+  if (cJSON_IsBool(item))
+    return cJSON_IsTrue(item) ? 1 : 0;
+  return fallback;
+}
+
 static esp_err_t index_handler(httpd_req_t *req)
 {
   httpd_resp_set_hdr(req, "Cache-Control", "no-store, no-cache, must-revalidate");
@@ -316,24 +328,15 @@ esp_err_t config_handler(httpd_req_t *req)
       json_copy_str(doc, "ap_ssid", devcfg.ap_ssid, sizeof(devcfg.ap_ssid));
       json_copy_str(doc, "ap_key", devcfg.ap_key, sizeof(devcfg.ap_key));
 
-      cJSON *v;
-      if ((v = cJSON_GetObjectItem(doc, "sta_enable")))
-        // devcfg.sta_enable = v->valueint;
-        devcfg.sta_enable = (strcmp(v->valuestring, "1") == 0) ? 1 : 0;
+      devcfg.sta_enable = json_get_enabled(doc, "sta_enable", devcfg.sta_enable);
       json_copy_str(doc, "sta_ssid", devcfg.sta_ssid, sizeof(devcfg.sta_ssid));
       json_copy_str(doc, "sta_key", devcfg.sta_key, sizeof(devcfg.sta_key));
 
-      if ((v = cJSON_GetObjectItem(doc, "beep_enable")))
-        devcfg.beep_enable = (strcmp(v->valuestring, "1") == 0) ? 1 : 0;
-      if ((v = cJSON_GetObjectItem(doc, "analog_enable")))
-        devcfg.analog_enable = (strcmp(v->valuestring, "1") == 0) ? 1 : 0;
-      if ((v = cJSON_GetObjectItem(doc, "display_enable")))
-        devcfg.display_enable = (strcmp(v->valuestring, "1") == 0) ? 1 : 0;
-      if ((v = cJSON_GetObjectItem(doc, "ads1115_enable")))
-        devcfg.ads1115_enable = (strcmp(v->valuestring, "1") == 0) ? 1 : 0;
-
-      if ((v = cJSON_GetObjectItem(doc, "post_enable")))
-        devcfg.post_enable = (strcmp(v->valuestring, "1") == 0) ? 1 : 0;
+      devcfg.beep_enable = json_get_enabled(doc, "beep_enable", devcfg.beep_enable);
+      devcfg.analog_enable = json_get_enabled(doc, "analog_enable", devcfg.analog_enable);
+      devcfg.display_enable = json_get_enabled(doc, "display_enable", devcfg.display_enable);
+      devcfg.ads1115_enable = json_get_enabled(doc, "ads1115_enable", devcfg.ads1115_enable);
+      devcfg.post_enable = json_get_enabled(doc, "post_enable", devcfg.post_enable);
       json_copy_str(doc, "api_url", devcfg.api_url, sizeof(devcfg.api_url));
       json_copy_str(doc, "api_key", devcfg.api_key, sizeof(devcfg.api_key));
 
@@ -341,6 +344,22 @@ esp_err_t config_handler(httpd_req_t *req)
       //   alarm_duration_limit = v->valueint;
 
       config_save(&devcfg);
+
+      wifi_config_t sta_config = {0};
+      strncpy((char *)sta_config.sta.ssid,
+              devcfg.sta_ssid,
+              sizeof(sta_config.sta.ssid));
+      strncpy((char *)sta_config.sta.password,
+              devcfg.sta_key,
+              sizeof(sta_config.sta.password));
+      esp_err_t wifi_err = esp_wifi_set_config(WIFI_IF_STA, &sta_config);
+      if (wifi_err == ESP_OK)
+      {
+        if (devcfg.sta_enable)
+          wifi_sta_enable();
+        else
+          wifi_sta_disable();
+      }
       cJSON_Delete(doc);
     }
   }
@@ -647,6 +666,13 @@ esp_err_t app_handler(httpd_req_t *req)
 
 static esp_err_t ota_update_handler(httpd_req_t *req)
 {
+  if (req->content_len <= 0)
+  {
+    httpd_resp_send_err(req, HTTPD_411_LENGTH_REQUIRED,
+                        "Content-Length required");
+    return ESP_ERR_INVALID_SIZE;
+  }
+
   char content_type[64];
   if (httpd_req_get_hdr_value_str(req, "Content-Type", content_type, sizeof(content_type)) != ESP_OK ||
       strncmp(content_type, "application/octet-stream", strlen("application/octet-stream")) != 0)
@@ -686,6 +712,8 @@ static esp_err_t ota_update_handler(httpd_req_t *req)
     {
       esp_ota_abort(ota_handle);
       ESP_LOGE(TAG, "OTA receive failed after %d bytes", received_total);
+      httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                          "Incomplete OTA upload");
       return ESP_FAIL;
     }
     err = esp_ota_write(ota_handle, buf, recv_len);
@@ -852,9 +880,24 @@ static void ws_add_client(httpd_req_t *req)
   int fd = httpd_req_to_sockfd(req);
   ws_mgr.server = req->handle;
 
+  if (!ws_mgr.lock)
+    ws_mgr.lock = xSemaphoreCreateMutex();
+  if (!ws_mgr.lock)
+    return;
+
   xSemaphoreTake(ws_mgr.lock, portMAX_DELAY);
 
-  if (ws_mgr.count < MAX_WS_CLIENTS)
+  bool already_added = false;
+  for (int i = 0; i < ws_mgr.count; i++)
+  {
+    if (ws_mgr.clients[i] == fd)
+    {
+      already_added = true;
+      break;
+    }
+  }
+
+  if (!already_added && ws_mgr.count < MAX_WS_CLIENTS)
   {
     ws_mgr.clients[ws_mgr.count++] = fd;
     ESP_LOGI(TAG, "WS client added fd=%d total=%d",
@@ -866,6 +909,8 @@ static void ws_add_client(httpd_req_t *req)
 
 static void ws_remove_client(int fd)
 {
+  if (!ws_mgr.lock)
+    return;
   xSemaphoreTake(ws_mgr.lock, portMAX_DELAY);
 
   for (int i = 0; i < ws_mgr.count; i++)
@@ -886,6 +931,8 @@ static void ws_remove_client(int fd)
 void ws_broadcast(const char *data, size_t len)
 {
   if (!ws_mgr.server)
+    return;
+  if (!ws_mgr.lock)
     return;
 
   httpd_ws_frame_t ws_pkt = {
@@ -942,7 +989,14 @@ static esp_err_t ws_handler(httpd_req_t *req)
   if (ws_pkt.len)
   {
     ws_pkt.payload = malloc(ws_pkt.len + 1);
-    httpd_ws_recv_frame(req, &ws_pkt, ws_pkt.len);
+    if (!ws_pkt.payload)
+      return ESP_ERR_NO_MEM;
+    esp_err_t recv_result = httpd_ws_recv_frame(req, &ws_pkt, ws_pkt.len);
+    if (recv_result != ESP_OK)
+    {
+      free(ws_pkt.payload);
+      return recv_result;
+    }
     ws_pkt.payload[ws_pkt.len] = 0;
   }
 
@@ -966,6 +1020,12 @@ void webserver_start(void)
 {
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
   httpd_handle_t server = NULL;
+  ws_mgr.lock = xSemaphoreCreateMutex();
+  if (!ws_mgr.lock)
+  {
+    ESP_LOGE(TAG, "failed to create WebSocket mutex");
+    return;
+  }
   if (httpd_start(&server, &config) == ESP_OK)
   {
     httpd_uri_t uris[] = {
@@ -980,7 +1040,6 @@ void webserver_start(void)
     for (int i = 0; i < 8; i++)
       httpd_register_uri_handler(server, &uris[i]);
 
-    ws_mgr.lock = xSemaphoreCreateMutex();
   }
   ESP_LOGI(TAG, "webserver started");
 }
