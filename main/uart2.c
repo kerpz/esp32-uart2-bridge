@@ -11,6 +11,7 @@
 #include "webserver.h"
 #include "nmea_parser.h"
 #include "uart2.h"
+#include "honda.h"
 
 static const char *TAG = "uart2";
 
@@ -76,6 +77,9 @@ void uart2_tcp_task(void *arg)
     ESP_LOGI(TAG, "TCP client connected");
 
     tcp_client_set(sock);
+#ifdef CONFIG_HONDA_ELM
+    honda_session_t session = {0};
+#endif
 
     while (1)
     {
@@ -86,7 +90,11 @@ void uart2_tcp_task(void *arg)
 
       if (len > 0)
       {
+#ifdef CONFIG_HONDA_ELM
+        if (!honda_feed(&session, sock, buf, len)) break;
+#else
         uart_write_bytes(UART_NUM_2, buf, len);
+#endif
       }
       else if (len == 0)
       {
@@ -221,7 +229,9 @@ void uart2_start(void)
   ESP_ERROR_CHECK(uart_set_pin(UART2_PORT, UART2_TXD, UART2_RXD,
                                UART2_RTS, UART2_CTS));
 
+#ifndef CONFIG_HONDA_ELM
   xTaskCreate(uart2_task, "uart2_task", 4096, NULL, 5, NULL);
+#endif
   xTaskCreate(uart2_tcp_task, "uart2_tcp", 4096, NULL, 5, NULL);
 
   ESP_LOGI(TAG, "uart2 started");

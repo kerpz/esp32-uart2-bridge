@@ -1,0 +1,3 @@
+config HONDA_ELM
+    bool "Honda DLC to ELM over TCP (replaces raw UART2 and GPS)"
+    default n

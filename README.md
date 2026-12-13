@@ -153,3 +153,26 @@ partitions.csv       NVS, OTA, and SPIFFS layout
 ## License
 
 No license file is currently included in this repository.
+
+## Optional Honda DLC mode (experimental)
+
+Run `idf.py menuconfig`, search for `HONDA_ELM`, enable it, save and
+run `idf.py build flash monitor`. Leave it disabled for the original bridge.
+Use a verified Honda DLC interface with 3.3 V UART logic on GPIO16/17.
+Never wire the vehicle data line or vehicle supply directly to the GPIOs.
+
+Connect one Wi-Fi ELM client to the ESP32 IP on TCP port 5000. This
+mode reserves UART2 and replaces raw forwarding and GPS input. There is
+no Bluetooth transport. Use a trusted network. Send ASCII commands ending
+in carriage return. Try `ATI` and `0100` without a car, then `010C` for RPM.
+Allow at least a second for the first read, including Honda initialization.
+A failed read returns NO DATA and triggers initialization on the next read.
+
+This implements a subset of ELM commands, Mode 01 sensors and custom
+2008/200B/200C/200F reads from [hobd_elm](https://github.com/kerpz/ArduinoHondaOBD/tree/master/hobd_elm).
+Protocol 3 and headers are emulated. Memory and adaptive timing settings
+are acknowledged only. ECU reset and clearing codes are unsupported.
+Check sensor scaling and timing against your ECU before relying on readings.
+
+Run the simulated UART and TCP parser tests on Linux with
+`cc -Wall -Wextra -Werror tests/honda_test.c -o /tmp/honda-test && /tmp/honda-test`.
