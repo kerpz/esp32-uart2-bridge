@@ -1,0 +1,3 @@
+# Proposed architecture
+
+Retain existing ESP-IDF C modules and generic profile. K6 profile uses UART2 at 38400 8N1, with AUTO, BT_SERIAL, USB_SERIAL and WIFI_SERIAL modes. One owner at a time; no preemption, binary-safe buffers, partial-write handling, disconnect/idle release. Disable GPS parsing, text broadcasts, PTT and audio during programming. Reuse TCP port 5000, web UI and NVS. Bluetooth Classic SPP via Bluedroid, K6-BT, secure pairing. USB UART0 requires console log isolation and consideration of boot output/reset. Future HFP, BLE PTT and RF modem are reserved, not implemented. See KNOWLEDGE.md for full requirements.

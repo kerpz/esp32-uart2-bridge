@@ -1,0 +1,2 @@
+# Agent instructions
+Before changing code, read .ai/KNOWLEDGE.md, STATUS.md, ARCHITECTURE.md, HARDWARE.md and ROADMAP.md (all under .ai/). Inspect current source and git status; source wins over stale notes. Use C and ESP-IDF 5.5, preserve generic bridge behavior, keep changes on the feature branch. Build and test where possible; never claim unrun tests passed. Update .ai/STATUS.md after each task and other knowledge files when decisions change. Never commit secrets or merge into main without approval. Verify radio wiring and voltage before hardware tests.
